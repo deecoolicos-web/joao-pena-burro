@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>João Pena — Meio Burro</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 28px; padding: 32px 16px;
+    background: #faf8f3; color: #1a1a1a;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .moldura {
+    width: min(460px, 90vw);
+    filter: drop-shadow(0 12px 22px rgba(0,0,0,.16));
+    cursor: pointer;
+    transition: transform .15s ease;
+    user-select: none;
+    line-height: 0;
+  }
+  .moldura:hover { transform: rotate(-1deg) scale(1.01); }
+  .moldura svg { width: 100%; height: auto; display: block; overflow: visible; }
+  button {
+    font: 700 1.1rem/1 inherit;
+    padding: 16px 34px;
+    border: 3px solid #1a1a1a;
+    border-radius: 999px;
+    background: #ffc800;
+    color: #1a1a1a;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 #1a1a1a;
+    transition: transform .08s, box-shadow .08s;
+  }
+  button:active { transform: translate(4px,4px); box-shadow: 0 0 0 #1a1a1a; }
+  .contador { font-size: .95rem; color: #777; }
+  .contador b { color: #1a1a1a; }
+</style>
+</head>
+<body>
+  <div class="moldura" id="cartaz">
+    <svg viewBox="0 -110 1243 1376" role="img" aria-label="Cartaz: João Pena, meio burro">
+      <defs>
+        <clipPath id="cantos"><rect width="1243" height="1266" rx="38"/></clipPath>
+        <!-- queixo + lábio de baixo + barba -->
+        <clipPath id="clipQueixo">
+          <path d="M836 398 C900 394 1030 394 1090 398 L1080 440 L1054 476 L1012 501 L962 511 L912 501 L870 476 L846 440 Z"/>
+        </clipPath>
+        <linearGradient id="pelo" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stop-color="#3b2c22"/>
+          <stop offset=".25" stop-color="#7d726b"/>
+          <stop offset="1" stop-color="#9a8f87"/>
+        </linearGradient>
+        <g id="orelha">
+          <path d="M-24 4 C-38 -50 -28 -112 0 -152 C28 -112 38 -50 24 4 C10 10 -10 10 -24 4 Z"
+                fill="url(#pelo)" stroke="#3f342e" stroke-width="3"/>
+          <path d="M-12 -10 C-21 -52 -15 -102 0 -132 C15 -102 21 -52 12 -10 Z" fill="#c99d96" opacity=".85"/>
+          <path d="M-16 -116 C-9 -132 -4 -142 0 -152 C4 -142 9 -132 16 -116 C6 -122 -6 -122 -16 -116 Z" fill="#2b2420"/>
+        </g>
+      </defs>
+
+      <image href="cartaz.png" width="1243" height="1266" clip-path="url(#cantos)"/>
+
+      <!-- interior da boca (aparece quando o queixo desce) -->
+      <g id="boca">
+        <ellipse id="bocaFundo" cx="967" cy="400" rx="52" ry="0" fill="#2a0707"/>
+        <rect id="dentes" x="938" y="397" width="60" height="0" rx="3" fill="#f3eee6"/>
+        <ellipse id="lingua" cx="967" cy="400" rx="30" ry="0" fill="#b5484f"/>
+      </g>
+
+      <g id="queixo">
+        <image href="cartaz.png" width="1243" height="1266" clip-path="url(#clipQueixo)"/>
+      </g>
+
+      <use id="orelhaE" href="#orelha"/>
+      <use id="orelhaD" href="#orelha"/>
+    </svg>
+  </div>
+  <button id="zurrar">🫏 Ouvir o Pena</button>
+  <p class="contador">Zurros até agora: <b id="n">0</b></p>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const nEl = $('n');
+  let n = +(localStorage.getItem('zurros') || 0);
+  nEl.textContent = n;
+
+  const som = new Audio('som_burro.mp3');
+  let ctx, analyser, dados;
+  let falarAte = 0;          // usado pelo som sintético (fallback)
+  let abertura = 0;          // 0 = boca fechada, 1 = toda aberta
+  let tempoFala = 0;
+
+  function iniciarAudio() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // Ler o volume do mp3 em tempo real só funciona por http (localhost); em file:// ficaria mudo
+    if (location.protocol.startsWith('http')) {
+      const fonte = ctx.createMediaElementSource(som);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      dados = new Uint8Array(analyser.fftSize);
+      fonte.connect(analyser).connect(ctx.destination);
+    }
+  }
+
+  function volumeAtual() {
+    if (!analyser) return null;
+    analyser.getByteTimeDomainData(dados);
+    let soma = 0;
+    for (let i = 0; i < dados.length; i++) { const v = (dados[i] - 128) / 128; soma += v * v; }
+    return Math.sqrt(soma / dados.length);
+  }
+
+  // ---- animação: boca + orelhas ----
+  function animar(t) {
+    const s = t / 1000;
+    const aFalar = !som.paused || performance.now() < falarAte;
+
+    let alvo = 0;
+    if (aFalar) {
+      const vol = volumeAtual();
+      if (vol !== null && !som.paused) {
+        alvo = Math.min(1, Math.max(0, (vol - 0.015) * 5));
+      } else {
+        // sem analisador: abre e fecha ritmado
+        alvo = 0.35 + 0.65 * Math.abs(Math.sin(s * 9)) * (0.7 + 0.3 * Math.sin(s * 23));
+      }
+      tempoFala += 1 / 60;
+    } else {
+      tempoFala = 0;
+    }
+    abertura += (alvo - abertura) * (alvo > abertura ? 0.55 : 0.25);
+
+    // queixo desce
+    const d = abertura * 28;
+    $('queixo').setAttribute('transform', `translate(0 ${d.toFixed(2)})`);
+    $('bocaFundo').setAttribute('cy', 399 + d / 2);
+    $('bocaFundo').setAttribute('ry', d > 0.3 ? d / 2 + 2 : 0);
+    $('dentes').setAttribute('height', Math.min(d * 0.28, 7));
+    $('lingua').setAttribute('cy', 401 + d * 0.85);
+    $('lingua').setAttribute('ry', d > 4 ? d * 0.22 : 0);
+
+    // orelhas: abanam muito a falar; em repouso dão uma sacudidela de vez em quando
+    let abanoE, abanoD;
+    if (aFalar) {
+      abanoE = Math.sin(s * 16) * 14 + abertura * 10;
+      abanoD = Math.sin(s * 16 + 1.7) * 14 - abertura * 10;
+    } else {
+      const tique = Math.max(0, Math.sin(s * 1.3)) ** 30;
+      abanoE = Math.sin(s * 2) * 2 - tique * 12;
+      abanoD = Math.sin(s * 2 + 1) * 2 + tique * 12 * Math.sin(s * 25);
+    }
+    $('orelhaE').setAttribute('transform', `translate(888 104) rotate(${(-28 + abanoE).toFixed(2)}) scale(1.05)`);
+    $('orelhaD').setAttribute('transform', `translate(1048 100) rotate(${(26 + abanoD).toFixed(2)}) scale(1.05)`);
+
+    requestAnimationFrame(animar);
+  }
+  requestAnimationFrame(animar);
+
+  // ---- som sintético, caso o mp3 falhe ----
+  function nota(t0, dur, f0, f1, formantes, vol) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.linearRampToValueAtTime(f1, t0 + dur);
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
+    lfo.frequency.value = 28; lfoG.gain.value = f0 * 0.04;
+    lfo.connect(lfoG).connect(osc.frequency);
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t0);
+    out.gain.linearRampToValueAtTime(vol, t0 + 0.05);
+    out.gain.setValueAtTime(vol, t0 + dur - 0.08);
+    out.gain.linearRampToValueAtTime(0, t0 + dur);
+    formantes.forEach(([freq, q]) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+      osc.connect(bp).connect(out);
+    });
+    out.connect(ctx.destination);
+    osc.start(t0); lfo.start(t0); osc.stop(t0 + dur); lfo.stop(t0 + dur);
+  }
+  function zurrarSintetico() {
+    let t = ctx.currentTime + 0.05;
+    for (let i = 0; i < 4; i++) {
+      const c = 1 - i * 0.08;
+      nota(t, 0.32, 820 * c, 980 * c, [[2400, 6], [3200, 8]], 0.9); t += 0.34;
+      nota(t, 0.48, 300 * c, 190 * c, [[700, 4], [1100, 6]], 1.4); t += 0.52;
+    }
+    falarAte = performance.now() + 3500;
+  }
+
+  function zurrar() {
+    iniciarAudio();
+    ctx.resume();
+    som.currentTime = 0;
+    som.play().catch(zurrarSintetico);
+    nEl.textContent = ++n;
+    localStorage.setItem('zurros', n);
+  }
+
+  $('zurrar').addEventListener('click', zurrar);
+  $('cartaz').addEventListener('click', zurrar);
+</script>
+</body>
+</html>
