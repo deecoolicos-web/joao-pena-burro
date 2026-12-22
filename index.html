@@ -79,13 +79,23 @@
     </svg>
   </div>
   <button id="zurrar">🫏 Ouvir o Pena</button>
-  <p class="contador">Zurros até agora: <b id="n">0</b></p>
+  <p class="contador">Zurros até agora: <b id="n">…</b></p>
 
 <script>
   const $ = id => document.getElementById(id);
   const nEl = $('n');
-  let n = +(localStorage.getItem('zurros') || 0);
-  nEl.textContent = n;
+  let n = 0;
+
+  // total global; sem a API (ex.: em local) conta só esta visita
+  async function sincronizar(method) {
+    try {
+      const r = await fetch('/api/zurros', { method });
+      if (!r.ok) throw new Error(r.status);
+      n = Math.max(n, (await r.json()).n); // respostas fora de ordem não fazem o contador recuar
+    } catch (e) { console.warn('Contador global indisponível:', e); }
+    nEl.textContent = n;
+  }
+  sincronizar('GET');
 
   const som = new Audio('som_burro.mp3');
   let ctx, analyser, dados;
@@ -198,7 +208,7 @@
     som.currentTime = 0;
     som.play().catch(zurrarSintetico);
     nEl.textContent = ++n;
-    localStorage.setItem('zurros', n);
+    sincronizar('POST');
   }
 
   $('zurrar').addEventListener('click', zurrar);
